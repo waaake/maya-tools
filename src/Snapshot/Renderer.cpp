@@ -1,6 +1,5 @@
 // STD
 #include <cmath>
-#include <iostream>
 
 // Maya
 #include <maya/MFloatArray.h>
@@ -86,7 +85,6 @@ void Renderer::draw_grid(float max_u, float max_v)
     const int start_v = static_cast<int>(std::floor(min_v_));
     const int end_v = static_cast<int>(std::ceil(max_v));
 
-    std::cout << "Start u: " << start_u << ", end u: " << end_u << std::endl;
     for (int u = start_u; u <= end_u; ++u)
     {
         const Color c = (u == 0) ? tile_color_ : grid_color_;
@@ -97,7 +95,6 @@ void Renderer::draw_grid(float max_u, float max_v)
         draw_line((int)a.u, (int)a.v, (int)b.u, (int)b.v, c);
     }
 
-    std::cout << "Start v: " << start_v << ", end v: " << end_u << std::endl;
     for (int v = start_v; v <= end_v; ++v)
     {
         const Color c = (v == 0) ? tile_color_ : grid_color_;
@@ -156,11 +153,11 @@ void Renderer::draw_uv_edge(const Point& a, const Point& b)
     draw_line((int)p1.u, (int)p1.v,  (int)p2.u, (int)p2.v, uv_color_);
 }
 
-bool Renderer::save(const MString& path)
+bool Renderer::save(const MString& path, const MString& format)
 {
     // Invert Y
     image_.verticalFlip();
-    return image_.writeToFile(path, "png");
+    return image_.writeToFile(path, format);
 }
 
 bool calculate_bounds(const MFloatArray& u_array, const MFloatArray& v_array, float& min_u, float& min_v, float& max_u, float& max_v)

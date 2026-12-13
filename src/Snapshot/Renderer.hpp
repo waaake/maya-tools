@@ -31,7 +31,7 @@ public:
     void draw_grid(float max_u, float max_v);
     void draw_sub_grid(float max_u, float max_v, float step);
     void draw_uv_edge(const Point& a, const Point& b);
-    bool save(const MString& path);
+    bool save(const MString& path, const MString& format);
 
     void set_resolution(int w, int h) { width_ = w; height_ = h; }
     void set_min_uv(float u, float v) { min_u_ = u; min_v_ = v; }
@@ -53,12 +53,12 @@ private:
     float offset_x_ = 0.f;
     float offset_y_ = 0.f;
 
-    Color background_       { 25, 25, 29, 255 };
-    // Color grid_color_       { 255, 0, 0, 255 };
-    Color grid_color_       { 55, 55, 60, 255 };
-    Color sub_grid_color_   { 50, 50, 55, 255 };
-    Color tile_color_       { 110, 110, 120, 255 };
-    Color uv_color_         { 235, 235, 235, 255 };
+    Color background_   { 91, 90, 91, 255 };
+    // Color grid_color_   { 255, 0, 0, 255 };
+    Color grid_color_   { 0, 0, 0, 255 };
+    Color sub_grid_color_   { 71, 69, 71, 255 };
+    Color tile_color_   { 25, 25, 25, 255 };
+    Color uv_color_     { 235, 235, 235, 255 };
 };
 
 bool calculate_bounds(const MFloatArray& u_array, const MFloatArray& v_array, float& min_u, float& min_v, float& max_u, float& max_v);
