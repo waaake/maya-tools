@@ -1,6 +1,6 @@
 // STD
 #include <vector>
-#include <iostream>
+#include <filesystem>
 
 // Maya
 #include <maya/MArgDatabase.h>
@@ -55,7 +55,7 @@ MSelectionList get_selected_meshes()
     return ret;
 }
 
-MStatus draw_uv_edge(const MFnMesh& mesh, const MFloatArray& u_array, const MFloatArray& v_array, Snapshot::Renderer& renderer)
+MStatus draw_uvs(const MFnMesh& mesh, const MFloatArray& u_array, const MFloatArray& v_array, Snapshot::Renderer& renderer)
 {
     // Extract polygon-to-UV
     MIntArray uv_count;
@@ -119,6 +119,24 @@ struct UVDetail
     bool is_valid() const { return (bool)mesh; }
 };
 
+void parse_args(const MSyntax& syntax, const MArgList& args, MString& output_path, int& resolution, MStatus* ret)
+{
+    /// Parse args
+    MArgDatabase arg_db(syntax, args, ret);
+
+    if (!(*ret))
+    {
+        MGlobal::displayError("Unable to parse arguments.");
+        return;
+    }
+
+    if (arg_db.isFlagSet(k_output_flag))
+        *ret = arg_db.getFlagArgument(k_output_flag, 0, output_path);
+
+    if (arg_db.isFlagSet(k_resolution_flag))
+        *ret = arg_db.getFlagArgument(k_resolution_flag, 0, resolution);
+}
+
 MSyntax UVSnapshotCommand::new_syntax()
 {
     MSyntax syntax;
@@ -131,38 +149,18 @@ MSyntax UVSnapshotCommand::new_syntax()
 
 MStatus UVSnapshotCommand::doIt(const MArgList& args)
 {
-    MString output_path = "uvSnapshot.png";
+    /// Defaults if nothing is provided, we save to the current working directory
+    MString output_path = "uv_snapshot.png";
     int resolution = 2048;
 
-    // // Parse basic command arguments
-    // for (unsigned int i = 0; i < args.length(); ++i)
-    // {
-    //     MString arg = args.asString(i);
-    //     if ((arg == "-o" || arg == "-output") && i + 1 < args.length())
-    //     {
-    //         output_path = args.asString(++i);
-    //     }
-    //     else if ((arg == "-r" || arg == "-resolution") && i + 1 < args.length())
-    //     {
-    //         resolution = args.asInt(++i);
-    //     }
-    // }
-
-    /// Parse args
-    MStatus status = MS::kSuccess;
-    MArgDatabase arg_db(syntax(), args, &status);
+    MStatus status;
+    parse_args(syntax(), args, output_path, resolution, &status);
 
     if (!status)
     {
         MGlobal::displayError("Unable to parse provided arguments.");
-        return MS::kFailure;
+        return status;
     }
-
-    if (arg_db.isFlagSet(k_output_flag))
-        status = arg_db.getFlagArgument(k_output_flag, 0, output_path);
-
-    if (arg_db.isFlagSet(k_resolution_flag))
-        status = arg_db.getFlagArgument(k_resolution_flag, 0, resolution);
 
     if (resolution < 64 || resolution > 16384)
     {
@@ -170,13 +168,20 @@ MStatus UVSnapshotCommand::doIt(const MArgList& args)
         return MS::kFailure;
     }
 
+    // Filetype
+    std::filesystem::path path = output_path.asChar();
+    const std::string extension = path.extension().string();
+    if (extension.empty())
+    {
+        MGlobal::displayError("Provided output path does not have an extension.");
+        return MS::kFailure;
+    }
+
+    const MString& format = extension.substr(1).c_str();
+
     // Get selected meshes
     const MSelectionList meshes = get_selected_meshes();
     const int count = meshes.length();
-
-    // MSelectionList selection;
-    // MGlobal::getActiveSelectionList(selection);
-    // const int count = selection.length();
 
     if (count == 0)
     {
@@ -184,11 +189,9 @@ MStatus UVSnapshotCommand::doIt(const MArgList& args)
         return MS::kFailure;
     }
 
-    // Initialize renderer.
+    // Initialize renderer
     Renderer renderer;
     renderer.set_resolution(resolution, resolution);
-    // renderer.width = resolution;
-    // renderer.height = resolution;
 
     if (!renderer.initialize())
     {
@@ -214,16 +217,8 @@ MStatus UVSnapshotCommand::doIt(const MArgList& args)
         if (dag_path.node().hasFn(MFn::kTransform))
         {
             status = dag_path.extendToShape();
-            // if (!status) return status;
             if (!status) continue;
         }
-
-        // if (!dag_path.node().hasFn(MFn::kMesh))
-        // {
-        //     MGlobal::displayWarning("Selected object is not a polygon mesh.");
-        //     continue;
-        //     // return MS::kFailure;
-        // }
 
         UVDetail& detail = uv_details[i];
         detail.mesh = new MFnMesh(dag_path, &status);
@@ -234,28 +229,23 @@ MStatus UVSnapshotCommand::doIt(const MArgList& args)
             continue;
         }
 
-        // // Extract UV coordinates.
-        // MFloatArray u_array;
-        // MFloatArray v_array;
-
         status = detail.mesh->getUVs(detail.u, detail.v);
         if (!status)
         {
             // Could not retrived uvs from the selected mesh
-            // in such case we don't need 
+            // in such case we don't need the mesh anymore
             delete detail.mesh;
             detail.mesh = nullptr;
 
             continue;
         }
 
-        // float min_u, min_v, max_u, max_v;
-
         if (!calculate_bounds(detail.u, detail.v, detail.min_u, detail.min_v, detail.max_u, detail.max_v))
         {
-            MGlobal::displayWarning("Mesh has no valid UV coordinates.");
+            MString the_warning("Mesh has no valid UV coordinates: ");
+            the_warning += detail.mesh->absoluteName();
+            MGlobal::displayWarning(the_warning);
             continue;
-            // return MS::kFailure;
         }
 
         // Add padding and preserve equal UV scale.
@@ -286,144 +276,33 @@ MStatus UVSnapshotCommand::doIt(const MArgList& args)
         image_largest_range = std::max(largest_range, image_largest_range);
     }
 
-
-    // MDagPath dag_path;
-    // MStatus status = selection.getDagPath(0, dag_path);
-
-    // if (!status) return status;
-    // if (dag_path.node().hasFn(MFn::kTransform))
-    // {
-    //     status = dag_path.extendToShape();
-    //     if (!status) return status;
-    // }
-
-    // if (!dag_path.node().hasFn(MFn::kMesh))
-    // {
-    //     MGlobal::displayError("Selected object is not a polygon mesh.");
-    //     return MS::kFailure;
-    // }
-
-    // MFnMesh mesh(dag_path, &status);
-
-    // if (!status) return status;
-
-    // // Extract UV coordinates.
-    // MFloatArray u_array;
-    // MFloatArray v_array;
-
-    // status = mesh.getUVs(u_array, v_array);
-    // if (!status) return status;
-
-    // float min_u, min_v, max_u, max_v;
-
-    // if (!calculate_bounds(u_array, v_array, min_u, min_v, max_u, max_v))
-    // {
-    //     MGlobal::displayError("Mesh has no valid UV coordinates.");
-    //     return MS::kFailure;
-    // }
-
-    // // Add padding and preserve equal UV scale.
-    // const float padding = 0.15f;
-
-    // float range_u = std::max(max_u - min_u, 0.001f);
-    // float range_v = std::max(max_v - min_v, 0.001f);
-
-    // float largest_range = std::max(range_u, range_v);
-    // largest_range += padding * 2.0f;
-
-    // float centerU = (min_u + max_u) * 0.5f;
-    // float centerV = (min_v + max_v) * 0.5f;
-
-    // min_u = centerU - largest_range * 0.5f;
-    // max_u = centerU + largest_range * 0.5f;
-
-    // min_v = centerV - largest_range * 0.5f;
-    // max_v = centerV + largest_range * 0.5f;
-
-    // // Initialize renderer.
-    // Renderer renderer;
-    // renderer.set_resolution(resolution, resolution);
-    // // renderer.width = resolution;
-    // // renderer.height = resolution;
-
-    // if (!renderer.initialize())
-    // {
-    //     MGlobal::displayError("Could not initialize image.");
-    //     return MS::kFailure;
-    // }
-
     renderer.set_min_uv(image_min_u, image_min_v);
-    // renderer.min_u = min_u;
-    // renderer.min_v = min_v;
 
     const float margin = resolution * 0.04f;
     renderer.set_scale((resolution - margin * 2.0f) / image_largest_range);
 
-    const float offset_x = (resolution - image_largest_range * renderer.scale()) * 0.5f;
-    renderer.set_offset(offset_x, offset_x);
-    // renderer.offsetY = renderer.offsetX;
+    /// Check if we actually need to center the UV?
+    // const float offset_x = (resolution - image_largest_range * renderer.scale()) * 0.25f;
+    // renderer.set_offset(offset_x, offset_x);
 
     // Draw background grid.
     renderer.draw_sub_grid(image_max_u, image_max_v, 0.1);
     renderer.draw_grid(image_max_u, image_max_v);
-
-    // /// Draw current mesh's uv
-    // status = draw_uv_edge(mesh, u_array, v_array, renderer);
-    // if (!status) return status;
 
     for (int i = 0; i < static_cast<int>(uv_details.size()); ++i)
     {
         UVDetail& detail = uv_details[i];
         if (detail.is_valid())
         {
-            std::cout << "Drawing mesh: " << i << " " << detail.mesh->absoluteName().asChar() << " !!!" << std::endl;
-            draw_uv_edge(*detail.mesh, detail.u, detail.v, renderer);
-    
+            draw_uvs(*detail.mesh, detail.u, detail.v, renderer);
+
             delete detail.mesh;
             detail.mesh = nullptr;
         }
     }
 
-    // // Extract polygon-to-UV
-    // MIntArray uv_count;
-    // MIntArray uv_ids;
-
-    // status = mesh.getAssignedUVs(uv_count, uv_ids);
-
-    // if (!status)
-    //     return status;
-
-    // unsigned int uv_index = 0;
-    // for (unsigned int face = 0; face < uv_count.length(); ++face)
-    // {
-    //     unsigned int count = uv_count[face];
-    //     if (count < 2)
-    //     {
-    //         uv_index += count;
-    //         continue;
-    //     }
-
-    //     for (unsigned int j = 0; j < count; ++j)
-    //     {
-    //         unsigned int current = uv_index + j;
-    //         unsigned int next = uv_index + ((j + 1) % count);
-
-    //         int id_a = uv_ids[current];
-    //         int id_b = uv_ids[next];
-
-    //         if (id_a < 0 || id_b < 0 || id_a >= (int)u_array.length() || id_b >= (int)u_array.length())
-    //             continue;
-
-    //         const Point a { u_array[id_a], v_array[id_a] };
-    //         const Point b { u_array[id_b], v_array[id_b] };
-    //         renderer.draw_uv_edge(a, b);
-    //     }
-
-    //     uv_index += count;
-    // }
-
     /// Save image output
-    if (!renderer.save(output_path))
+    if (!renderer.save(output_path, format))
     {
         MGlobal::displayError("Failed to save UV snapshot.");
         return MS::kFailure;
